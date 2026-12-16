@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>عالم المرأة</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fff3f7; font-family: Arial, sans-serif; color: #333; }
+    header { background: #9f285d; color: #fff; text-align: center; padding: 20px; }
+    header h1 { margin: 0 0 6px; }
+    header p { margin: 0; }
+    nav { display: flex; gap: 5px; padding: 9px; background: #fff; position: sticky; top: 0; z-index: 10; }
+    button { background: #a52e63; color: #fff; border: 0; padding: 11px; border-radius: 8px; margin: 3px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    nav button { flex: 1; }
+    h2 { text-align: center; color: #a52e63; }
+    input, textarea, select { width: 94%; padding: 11px; margin: 6px; border: 1px solid #ddd; border-radius: 8px; background: #fff; font-family: inherit; }
+    textarea { min-height: 90px; resize: vertical; }
+    .products { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px; }
+    .product, .panel { background: #fff; padding: 12px; border-radius: 12px; margin: 6px; }
+    .product img { width: 100%; height: 130px; object-fit: cover; border-radius: 8px; }
+    .product h3 { margin: 10px 0 5px; }
+    .categories { display: flex; gap: 5px; overflow-x: auto; padding: 8px; }
+    .categories button { white-space: nowrap; }
+    .hidden { display: none !important; }
+    .stock { color: #16834b; font-weight: bold; }
+    .out { color: red; font-weight: bold; }
+    #admin { max-width: 700px; margin: auto; }
+    #manage p, #orders p { padding: 10px; border-bottom: 1px solid #eee; line-height: 1.8; }
+    @media (max-width: 520px) {
+      .products { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px; }
+      .product { padding: 8px; }
+      .product img { height: 110px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🌸 عالم المرأة 🌸</h1>
+    <p>أناقتك تبدأ من هنا</p>
+  </header>
+
+  <nav>
+    <button onclick="page('shop')">المتجر</button>
+    <button onclick="page('cartPage')">السلة 🛒</button>
+    <button onclick="page('admin')">المدير</button>
+  </nav>
+
+  <section id="shop">
+    <h2>منتجاتنا</h2>
+    <input id="search" placeholder="ابحثي عن منتج" oninput="render()">
+    <div class="categories">
+      <button onclick="category('الكل')">الكل</button>
+      <button onclick="category('فساتين')">فساتين</button>
+      <button onclick="category('عبايات')">عبايات</button>
+      <button onclick="category('حقائب')">حقائب</button>
+      <button onclick="category('أحذية')">أحذية</button>
+      <button onclick="category('إكسسوارات')">إكسسوارات</button>
+    </div>
+    <div class="products" id="products"></div>
+  </section>
+
+  <section id="cartPage" class="hidden">
+    <div class="panel">
+      <h2>🛒 سلة المشتريات</h2>
+      <div id="cart"></div>
+      <h3 id="total">المجموع: 0 جنيه</h3>
+    </div>
+    <h2>بيانات التوصيل</h2>
+    <input id="customer" placeholder="الاسم الكامل">
+    <input id="phone" placeholder="رقم الهاتف" inputmode="tel">
+    <input id="city" placeholder="الولاية والمدينة">
+    <textarea id="address" placeholder="العنوان بالتفصيل"></textarea>
+    <p style="text-align:center">طريقة الدفع: الدفع عند الاستلام</p>
+    <div style="text-align:center"><button onclick="order()">تأكيد الطلب عبر واتساب</button></div>
+  </section>
+
+  <section id="admin" class="hidden">
+    <h2>لوحة المدير</h2>
+    <div id="loginPanel" class="panel" style="text-align:center">
+      <input id="password" type="password" placeholder="كلمة مرور المدير">
+      <button onclick="login()">دخول</button>
+    </div>
+    <div id="controls" class="hidden">
+      <div class="panel">
+        <h2>إضافة منتج</h2>
+        <input id="pname" placeholder="اسم المنتج">
+        <input id="price" type="number" placeholder="السعر بالجنيه" min="1">
+        <input id="quantity" type="number" placeholder="الكمية المتوفرة" min="0">
+        <select id="cat">
+          <option>فساتين</option>
+          <option>عبايات</option>
+          <option>حقائب</option>
+          <option>أحذية</option>
+          <option>إكسسوارات</option>
+        </select>
+        <input id="photo" placeholder="رابط صورة المنتج">
+        <button onclick="addProduct()">حفظ المنتج</button>
+      </div>
+      <h2>إدارة المنتجات والمخزون</h2>
+      <div id="manage"></div>
+      <h2>طلبات الزبائن</h2>
+      <div id="orders"></div>
+    </div>
+  </section>
+
+  <script>
+    const get = (k, d) => {
+      try {
+        const value = JSON.parse(localStorage.getItem(k));
+        return value ?? d;
+      } catch {
+        return d;
+      }
+    };
+    const escapeHtml = value => String(value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+    const placeholder = (name, cat) => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+        <rect width="400" height="300" fill="#f8dce8"/>
+        <circle cx="200" cy="108" r="64" fill="#fff" stroke="#a52e63" stroke-width="8"/>
+        <text x="200" y="122" text-anchor="middle" font-family="Arial" font-size="58" fill="#a52e63">🌸</text>
+        <text x="200" y="220" text-anchor="middle" font-family="Arial" font-size="24" fill="#732344">${escapeHtml(name)}</text>
+        <text x="200" y="254" text-anchor="middle" font-family="Arial" font-size="18" fill="#a52e63">${escapeHtml(cat)}</text>
+      </svg>`;
+      return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+    };
+
+    let products = get("wm6_products", [
+      { name: "فستان أنيق", price: 35000, qty: 10, cat: "فساتين", img: "" },
+      { name: "عباية نسائية", price: 40000, qty: 8, cat: "عبايات", img: "" },
+      { name: "حقيبة أنيقة", price: 25000, qty: 12, cat: "حقائب", img: "" },
+      { name: "حذاء نسائي", price: 30000, qty: 6, cat: "أحذية", img: "" }
+    ]);
+    let items = [];
+    let orders = get("wm6_orders", []);
+    let selected = "الكل";
+
+    function save() {
+      localStorage.setItem("wm6_products", JSON.stringify(products));
+      localStorage.setItem("wm6_orders", JSON.stringify(orders));
+    }
+    function page(id) {
+      ["shop", "cartPage", "admin"].forEach(x =>
+        document.getElementById(x).classList.toggle("hidden", x !== id));
+      if (id === "cartPage") showCart();
+      if (id === "admin") render();
+    }
+    function category(c) {
+      selected = c;
+      render();
+    }
+    function render() {
+      const search = document.getElementById("search");
+      const q = search ? search.value.trim().toLowerCase() : "";
+      const list = products.filter(p =>
+        (selected === "الكل" || p.cat === selected) &&
+        p.name.toLowerCase().includes(q));
+
+      document.getElementById("products").innerHTML = list.map(p => {
+        const i = products.indexOf(p);
+        return `<div class="product">
+          <img src="${escapeHtml(p.img || placeholder(p.name, p.cat))}" alt="${escapeHtml(p.name)}"
+            onerror="this.onerror=null;this.src=placeholder(products[${i}].name,products[${i}].cat)">
+          <h3>${escapeHtml(p.name)}</h3>
+          <p>${escapeHtml(p.cat)}</p>
+          <p>${p.price} جنيه</p>
+          <p class="${p.qty > 0 ? "stock" : "out"}">${p.qty > 0 ? "المتوفر: " + p.qty : "نفد المخزون"}</p>
+          <button ${p.qty <= 0 ? "disabled" : ""} onclick="add(${i})">أضيفي للسلة</button>
+        </div>`;
+      }).join("") || "لا توجد منتجات";
+
+      document.getElementById("manage").innerHTML = products.map((p, i) => `
+        <p><b>${escapeHtml(p.name)}</b><br>
+        السعر: ${p.price} جنيه | الكمية: ${p.qty}<br>
+        <button onclick="edit(${i})">تعديل</button>
+        <button onclick="changeStock(${i})">تغيير الكمية</button>
+        <button onclick="removeProduct(${i})">حذف</button></p>`).join("");
+
+      document.getElementById("orders").innerHTML = orders.map(o => `
+        <p>الطلب: ${escapeHtml(o.name)}<br>
+        الهاتف: ${escapeHtml(o.phone)}<br>
+        المبلغ: ${o.total} جنيه<br>
+        الحالة: ${escapeHtml(o.status)}
+        <button onclick="delivered(${o.id})">تم التسليم</button></p>`).join("") || "لا توجد طلبات";
+    }
+    function add(i) {
+      if (!products[i] || products[i].qty <= 0) return alert("المنتج غير متوفر");
+      let existing = items.find(x => x.index === i);
+      if (existing) {
+        if (existing.count >= products[i].qty) return alert("الكمية غير كافية");
+        existing.count++;
+      } else {
+        items.push({ index: i, count: 1 });
+      }
+      showCart();
+    }
+    function showCart() {
+      document.getElementById("cart").innerHTML = items.map((x, i) => `
+        <p>${escapeHtml(products[x.index].name)} - ${products[x.index].price} جنيه
+        <button onclick="changeCart(${i},-1)">-</button>
+        ${x.count}
+        <button onclick="changeCart(${i},1)">+</button></p>`).join("") || "السلة فارغة";
+      const total = items.reduce((s, x) => s + products[x.index].price * x.count, 0);
+      document.getElementById("total").innerText = "المجموع: " + total + " جنيه";
+    }
+    function changeCart(i, n) {
+      const x = items[i];
+      if (!x) return;
+      if (n > 0 && x.count >= products[x.index].qty) return alert("الكمية غير كافية");
+      x.count += n;
+      if (x.count <= 0) items.splice(i, 1);
+      showCart();
+    }
+    function login() {
+      if (document.getElementById("password").value === "1234") {
+        document.getElementById("loginPanel").classList.add("hidden");
+        document.getElementById("controls").classList.remove("hidden");
+        render();
+        alert("مرحباً بك");
+      } else {
+        alert("كلمة المرور غير صحيحة");
+      }
+    }
+    function addProduct() {
+      const name = document.getElementById("pname").value.trim();
+      const price = Number(document.getElementById("price").value);
+      const qty = Number(document.getElementById("quantity").value);
+      const cat = document.getElementById("cat").value;
+      const img = document.getElementById("photo").value.trim();
+      if (!name || price <= 0 || !Number.isInteger(qty) || qty < 0) return alert("أدخل بيانات صحيحة");
+      products.push({ name, price, qty, cat, img });
+      save();
+      render();
+      document.getElementById("pname").value = "";
+      document.getElementById("price").value = "";
+      document.getElementById("quantity").value = "";
+      document.getElementById("photo").value = "";
+      alert("تم حفظ المنتج");
+    }
+    function edit(i) {
+      const name = prompt("اسم المنتج", products[i].name);
+      if (name === null) return;
+      const price = Number(prompt("السعر", products[i].price));
+      if (!name.trim() || price <= 0) return alert("بيانات غير صحيحة");
+      products[i].name = name.trim();
+      products[i].price = price;
+      save();
+      render();
+    }
+    function changeStock(i) {
+      const q = prompt("الكمية الجديدة", products[i].qty);
+      if (q === null || q.trim() === "" || !Number.isInteger(Number(q)) || Number(q) < 0) return alert("كمية غير صحيحة");
+      products[i].qty = Number(q);
+      save();
+      render();
+    }
+    function removeProduct(i) {
+      if (confirm("حذف المنتج؟")) {
+        items = items.filter(x => x.index !== i).map(x => x.index > i ? { index: x.index - 1, count: x.count } : x);
+        products.splice(i, 1);
+        save();
+        render();
+        showCart();
+      }
+    }
+    function order() {
+      const name = document.getElementById("customer").value.trim();
+      const phone = document.getElementById("phone").value.trim();
+      const city = document.getElementById("city").value.trim();
+      const address = document.getElementById("address").value.trim();
+      if (!items.length || !name || !phone || !city || !address) return alert("أكمل البيانات واختر المنتجات");
+      for (const x of items) {
+        if (!products[x.index] || products[x.index].qty < x.count) return alert("الكمية المتوفرة تغيرت، راجع السلة");
+      }
+      const total = items.reduce((s, x) => s + products[x.index].price * x.count, 0);
+      const lines = items.map(x => products[x.index].name + " × " + x.count);
+      const o = { id: Date.now(), name, phone, city, address, total, products: lines, status: "جديد" };
+      orders.push(o);
+      items.forEach(x => products[x.index].qty -= x.count);
+      save();
+      const msg = "طلب عالم المرأة\nالاسم: " + name + "\nالهاتف: " + phone +
+        "\nالمدينة: " + city + "\nالعنوان: " + address + "\n" +
+        lines.join("\n") + "\nالمجموع: " + total + " جنيه\nالدفع عند الاستلام";
+      window.open("https://wa.me/249101783693?text=" + encodeURIComponent(msg), "_blank");
+      items = [];
+      showCart();
+      render();
+      alert("تم تسجيل الطلب وخصم الكمية محلياً");
+    }
+    function delivered(id) {
+      const o = orders.find(x => x.id === id);
+      if (o) {
+        o.status = "تم التسليم";
+        save();
+        render();
+      }
+    }
+    render();
+  </script>
+</body>
+</html>

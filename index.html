@@ -81,7 +81,8 @@
   <section id="admin" class="hidden">
     <h2>لوحة المدير</h2>
     <div id="loginPanel" class="panel" style="text-align:center">
-      <input id="password" type="password" placeholder="كلمة مرور المدير">
+      <input id="adminEmail" type="email" placeholder="البريد الإلكتروني للمدير" autocomplete="username">
+      <input id="password" type="password" placeholder="كلمة مرور المدير" autocomplete="current-password">
       <button onclick="login()">دخول</button>
     </div>
     <div id="controls" class="hidden">
@@ -97,7 +98,9 @@
           <option>أحذية</option>
           <option>إكسسوارات</option>
         </select>
-        <input id="photo" placeholder="رابط صورة المنتج">
+        <label for="photoFile" style="display:block;margin:10px">اختيار صورة المنتج من الهاتف</label>
+        <input id="photoFile" type="file" accept="image/*" style="background:#fff">
+        <small style="display:block;margin:0 10px 10px;color:#777">اختَر صورة من المعرض، وسيتم رفعها تلقائياً</small>
         <button onclick="addProduct()">حفظ المنتج</button>
       </div>
       <h2>إدارة المنتجات والمخزون</h2>
@@ -222,31 +225,53 @@
       if (x.count <= 0) items.splice(i, 1);
       showCart();
     }
-    function login() {
-      if (document.getElementById("password").value === "1234") {
-        document.getElementById("loginPanel").classList.add("hidden");
-        document.getElementById("controls").classList.remove("hidden");
-        render();
-        alert("مرحباً بك");
-      } else {
-        alert("كلمة المرور غير صحيحة");
-      }
+    async function login() {
+      const email = document.getElementById("adminEmail").value.trim();
+      const password = document.getElementById("password").value;
+      if (!email || !password) return alert("أدخل البريد الإلكتروني وكلمة المرور");
+      const { error } = await db.auth.signInWithPassword({ email, password });
+      if (error) return alert("تعذر تسجيل الدخول. تأكد من بيانات الدخول وأن حساب المدير مُنشأ في سوبابيس.");
+      document.getElementById("loginPanel").classList.add("hidden");
+      document.getElementById("controls").classList.remove("hidden");
+      render();
+      alert("مرحباً بك");
     }
-    function addProduct() {
+    async function addProduct() {
       const name = document.getElementById("pname").value.trim();
       const price = Number(document.getElementById("price").value);
       const qty = Number(document.getElementById("quantity").value);
       const cat = document.getElementById("cat").value;
-      const img = document.getElementById("photo").value.trim();
+      const fileInput = document.getElementById("photoFile");
+      const file = fileInput.files && fileInput.files[0];
       if (!name || price <= 0 || !Number.isInteger(qty) || qty < 0) return alert("أدخل بيانات صحيحة");
-      products.push({ name, price, qty, cat, img });
-      save();
-      render();
-      document.getElementById("pname").value = "";
-      document.getElementById("price").value = "";
-      document.getElementById("quantity").value = "";
-      document.getElementById("photo").value = "";
-      alert("تم حفظ المنتج");
+      if (!file) return alert("اختَر صورة للمنتج من الهاتف");
+      if (!file.type.startsWith("image/")) return alert("اختَر ملف صورة فقط");
+      if (file.size > 5 * 1024 * 1024) return alert("حجم الصورة أكبر من 5 ميجابايت. اختَر صورة أصغر");
+      const saveButton = document.querySelector('#controls .panel button[onclick="addProduct()"]');
+      if (saveButton) { saveButton.disabled = true; saveButton.textContent = "جارٍ رفع الصورة..."; }
+      try {
+        const userResult = await db.auth.getUser();
+        if (!userResult.data.user) throw new Error("سجّل دخول المدير أولاً");
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const filePath = Date.now() + "-" + Math.random().toString(36).slice(2) + "-" + safeName;
+        const { error: uploadError } = await db.storage.from("صور المنتج").upload(filePath, file, { upsert: false, contentType: file.type });
+        if (uploadError) throw uploadError;
+        const { data: urlData } = db.storage.from("صور المنتج").getPublicUrl(filePath);
+        const img = urlData.publicUrl;
+        products.push({ name, price, qty, cat, img });
+        save();
+        render();
+        document.getElementById("pname").value = "";
+        document.getElementById("price").value = "";
+        document.getElementById("quantity").value = "";
+        fileInput.value = "";
+        alert("تم رفع الصورة وحفظ المنتج بنجاح");
+      } catch (error) {
+        console.error("Product image upload failed:", error);
+        alert("لم يتم حفظ المنتج: " + (error.message || "حدث خطأ أثناء رفع الصورة"));
+      } finally {
+        if (saveButton) { saveButton.disabled = false; saveButton.textContent = "حفظ المنتج"; }
+      }
     }
     function edit(i) {
       const name = prompt("اسم المنتج", products[i].name);

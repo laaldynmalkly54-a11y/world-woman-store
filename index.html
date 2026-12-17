@@ -402,10 +402,12 @@
       for (const x of items) {
         const p = products[x.index];
         const newQuantity = p.qty - x.count;
-        const { error: stockError } = await db.from("products").update({ quantity: newQuantity }).eq("id", p.id);
-        if (stockError) {
+        const { data: stockResult, error: stockError } = await db.rpc("decrease_product_stock", {
+          p_product_id: p.id, p_amount: x.count
+        });
+        if (stockError || stockResult !== true) {
           stockOk = false;
-          console.error("Stock update failed:", stockError);
+          console.error("Stock update failed:", stockError || "Insufficient stock");
         } else {
           p.qty = newQuantity;
         }

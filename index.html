@@ -148,6 +148,56 @@
     let items = [];
     let orders = get("wm6_orders", []);
     let selected = "الكل";
+    let productsLoaded = false;
+
+    async function loadProducts(isAdmin = false) {
+      const { data, error } = await db.from("products").select("*").order("created_at", { ascending: false });
+      if (error) {
+        console.error("Products load failed:", error);
+        if (!productsLoaded) alert("تعذر تحميل المنتجات من قاعدة البيانات. تحقق من اتصال الإنترنت.");
+        return false;
+      }
+      if (!data.length && isAdmin && products.length) {
+        const oldProducts = products.map(p => ({
+          name: p.name, price: Number(p.price), quantity: Number(p.qty ?? p.quantity ?? 0),
+          category: p.cat ?? p.category ?? "أخرى", image_url: p.img ?? p.image_url ?? "",
+          active: true
+        }));
+        const { error: migrationError } = await db.from("products").insert(oldProducts);
+        if (migrationError) {
+          console.error("Products migration failed:", migrationError);
+          alert("لم نتمكن من نقل المنتجات القديمة إلى قاعدة البيانات: " + migrationError.message);
+          return false;
+        }
+        return loadProducts(true);
+      }
+      products = data
+        .filter(p => isAdmin || p.active === true)
+        .map(p => ({
+          id: p.id, name: p.name, price: Number(p.price),
+          qty: Number(p.quantity), cat: p.category, img: p.image_url || "",
+          active: p.active
+        }));
+      productsLoaded = true;
+      save();
+      render();
+      return true;
+    }
+
+    async function loadOrders() {
+      const { data, error } = await db.from("orders").select("*").order("created_at", { ascending: false });
+      if (error) {
+        console.error("Orders load failed:", error);
+        alert("تعذر تحميل الطلبات: " + error.message);
+        return;
+      }
+      orders = data.map(o => ({
+        id: o.id, name: o.customer_name, phone: o.phone, city: o.city,
+        address: o.address, total: Number(o.total), status: o.status
+      }));
+      save();
+      render();
+    }
 
     function save() {
       localStorage.setItem("wm6_products", JSON.stringify(products));
@@ -233,6 +283,8 @@
       if (error) return alert("تعذر تسجيل الدخول. تأكد من بيانات الدخول وأن حساب المدير مُنشأ في سوبابيس.");
       document.getElementById("loginPanel").classList.add("hidden");
       document.getElementById("controls").classList.remove("hidden");
+      await loadProducts(true);
+      await loadOrders();
       render();
       alert("مرحباً بك");
     }
@@ -258,7 +310,15 @@
         if (uploadError) throw uploadError;
         const { data: urlData } = db.storage.from("product-images").getPublicUrl(filePath);
         const img = urlData.publicUrl;
-        products.push({ name, price, qty, cat, img });
+        const { data: newProduct, error: insertError } = await db.from("products").insert({
+          name, price, quantity: qty, category: cat, image_url: img, active: true
+        }).select("*").single();
+        if (insertError) throw insertError;
+        products.unshift({
+          id: newProduct.id, name: newProduct.name, price: Number(newProduct.price),
+          qty: Number(newProduct.quantity), cat: newProduct.category,
+          img: newProduct.image_url || "", active: newProduct.active
+        });
         save();
         render();
         document.getElementById("pname").value = "";
@@ -273,31 +333,36 @@
         if (saveButton) { saveButton.disabled = false; saveButton.textContent = "حفظ المنتج"; }
       }
     }
-    function edit(i) {
-      const name = prompt("اسم المنتج", products[i].name);
+    async function edit(i) {
+      const p = products[i];
+      if (!p?.id) return alert("هذا المنتج غير مربوط بقاعدة البيانات. حدّث الصفحة وسجّل دخول المدير.");
+      const name = prompt("اسم المنتج", p.name);
       if (name === null) return;
-      const price = Number(prompt("السعر", products[i].price));
+      const price = Number(prompt("السعر", p.price));
       if (!name.trim() || price <= 0) return alert("بيانات غير صحيحة");
-      products[i].name = name.trim();
-      products[i].price = price;
-      save();
-      render();
+      const { error } = await db.from("products").update({ name: name.trim(), price }).eq("id", p.id);
+      if (error) return alert("تعذر تعديل المنتج: " + error.message);
+      p.name = name.trim(); p.price = price;
+      save(); render();
     }
-    function changeStock(i) {
-      const q = prompt("الكمية الجديدة", products[i].qty);
+    async function changeStock(i) {
+      const p = products[i];
+      if (!p?.id) return alert("المنتج غير مربوط بقاعدة البيانات.");
+      const q = prompt("الكمية الجديدة", p.qty);
       if (q === null || q.trim() === "" || !Number.isInteger(Number(q)) || Number(q) < 0) return alert("كمية غير صحيحة");
-      products[i].qty = Number(q);
-      save();
-      render();
+      const quantity = Number(q);
+      const { error } = await db.from("products").update({ quantity }).eq("id", p.id);
+      if (error) return alert("تعذر تحديث المخزون: " + error.message);
+      p.qty = quantity; save(); render(); showCart();
     }
-    function removeProduct(i) {
-      if (confirm("حذف المنتج؟")) {
-        items = items.filter(x => x.index !== i).map(x => x.index > i ? { index: x.index - 1, count: x.count } : x);
-        products.splice(i, 1);
-        save();
-        render();
-        showCart();
-      }
+    async function removeProduct(i) {
+      const p = products[i];
+      if (!p?.id) return alert("المنتج غير مربوط بقاعدة البيانات.");
+      if (!confirm("إخفاء المنتج من المتجر؟ سيبقى محفوظاً في الطلبات السابقة.")) return;
+      const { error } = await db.from("products").update({ active: false }).eq("id", p.id);
+      if (error) return alert("تعذر إخفاء المنتج: " + error.message);
+      items = items.filter(x => x.index !== i).map(x => x.index > i ? { index: x.index - 1, count: x.count } : x);
+      products.splice(i, 1); save(); render(); showCart();
     }
     async function order() {
       const name = document.getElementById("customer").value.trim();
@@ -311,21 +376,42 @@
       const total = items.reduce((s, x) => s + products[x.index].price * x.count, 0);
       const lines = items.map(x => products[x.index].name + " × " + x.count);
       const orderItems = items.map(x => ({
-        product_id: products[x.index].id ?? null,
-        name: products[x.index].name,
+        product_id: products[x.index].id,
+        product_name: products[x.index].name,
+        unit_price: products[x.index].price,
         quantity: x.count,
-        price: products[x.index].price
+        line_total: products[x.index].price * x.count
       }));
+      if (orderItems.some(x => !x.product_id)) {
+        return alert("بعض المنتجات لم تُحمّل من قاعدة البيانات. حدّث الصفحة وحاول مرة أخرى.");
+      }
       const { data: savedOrder, error: orderError } = await db.from("orders").insert({
-        name, phone, city, address, total, products: orderItems, status: "جديد"
+        customer_name: name, phone, city, address, total, status: "جديد"
       }).select("id").single();
       if (orderError) {
         console.error("Supabase order save failed:", orderError);
-        return alert("تعذر حفظ الطلب في قاعدة البيانات. لم نرسل الطلب بعد. تحقق من الاتصال وحاول مرة أخرى.");
+        return alert("تعذر حفظ الطلب في قاعدة البيانات. لم نرسل الطلب بعد: " + orderError.message);
+      }
+      const detailRows = orderItems.map(x => ({ ...x, order_id: savedOrder.id }));
+      const { error: itemsError } = await db.from("order_items").insert(detailRows);
+      if (itemsError) {
+        console.error("Order items save failed:", itemsError);
+        return alert("تم إنشاء الطلب لكن تعذر حفظ تفاصيل المنتجات. لم نفتح واتساب. أبلغ المدير بهذه الرسالة: " + itemsError.message);
+      }
+      let stockOk = true;
+      for (const x of items) {
+        const p = products[x.index];
+        const newQuantity = p.qty - x.count;
+        const { error: stockError } = await db.from("products").update({ quantity: newQuantity }).eq("id", p.id);
+        if (stockError) {
+          stockOk = false;
+          console.error("Stock update failed:", stockError);
+        } else {
+          p.qty = newQuantity;
+        }
       }
       const o = { id: savedOrder.id, name, phone, city, address, total, products: lines, status: "جديد" };
-      orders.push(o);
-      items.forEach(x => products[x.index].qty -= x.count);
+      orders.unshift(o);
       save();
       const msg = "طلب عالم المرأة\nالاسم: " + name + "\nالهاتف: " + phone +
         "\nالمدينة: " + city + "\nالعنوان: " + address + "\n" +
@@ -334,17 +420,18 @@
       items = [];
       showCart();
       render();
-      alert("تم حفظ الطلب في قاعدة البيانات وفتح واتساب لإرساله. تحديث المخزون ما زال محلياً.");
+      alert(stockOk
+        ? "تم حفظ الطلب وتفاصيله وتحديث المخزون في قاعدة البيانات. أرسل الطلب عبر واتساب."
+        : "تم حفظ الطلب وتفاصيله، لكن تعذر تحديث بعض كميات المخزون. راجع المخزون من لوحة المدير.");
     }
-    function delivered(id) {
+    async function delivered(id) {
+      const { error } = await db.from("orders").update({ status: "تم التسليم" }).eq("id", id);
+      if (error) return alert("تعذر تحديث حالة الطلب: " + error.message);
       const o = orders.find(x => x.id === id);
-      if (o) {
-        o.status = "تم التسليم";
-        save();
-        render();
-      }
+      if (o) o.status = "تم التسليم";
+      save(); render();
     }
-    render();
+    loadProducts(false);
   </script>
 </body>
 </html>

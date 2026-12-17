@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="icon" href="data:,">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <title>عالم المرأة</title>
   <style>
     * { box-sizing: border-box; }
@@ -107,6 +108,10 @@
   </section>
 
   <script>
+    const SUPABASE_URL = "https://xzcsbxvozkdzgdugfisj.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_fHtPiuZNpu0qfHRikti4Jw_RAsNDLvv";
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
     const get = (k, d) => {
       try {
         const value = JSON.parse(localStorage.getItem(k));
@@ -269,7 +274,7 @@
         showCart();
       }
     }
-    function order() {
+    async function order() {
       const name = document.getElementById("customer").value.trim();
       const phone = document.getElementById("phone").value.trim();
       const city = document.getElementById("city").value.trim();
@@ -280,7 +285,20 @@
       }
       const total = items.reduce((s, x) => s + products[x.index].price * x.count, 0);
       const lines = items.map(x => products[x.index].name + " × " + x.count);
-      const o = { id: Date.now(), name, phone, city, address, total, products: lines, status: "جديد" };
+      const orderItems = items.map(x => ({
+        product_id: products[x.index].id ?? null,
+        name: products[x.index].name,
+        quantity: x.count,
+        price: products[x.index].price
+      }));
+      const { data: savedOrder, error: orderError } = await db.from("orders").insert({
+        name, phone, city, address, total, products: orderItems, status: "جديد"
+      }).select("id").single();
+      if (orderError) {
+        console.error("Supabase order save failed:", orderError);
+        return alert("تعذر حفظ الطلب في قاعدة البيانات. لم نرسل الطلب بعد. تحقق من الاتصال وحاول مرة أخرى.");
+      }
+      const o = { id: savedOrder.id, name, phone, city, address, total, products: lines, status: "جديد" };
       orders.push(o);
       items.forEach(x => products[x.index].qty -= x.count);
       save();
@@ -291,7 +309,7 @@
       items = [];
       showCart();
       render();
-      alert("تم تسجيل الطلب وخصم الكمية محلياً");
+      alert("تم حفظ الطلب في قاعدة البيانات وفتح واتساب لإرساله. تحديث المخزون ما زال محلياً.");
     }
     function delivered(id) {
       const o = orders.find(x => x.id === id);

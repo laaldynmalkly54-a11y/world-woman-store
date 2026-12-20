@@ -32,7 +32,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists guard_order_customer_user_id_trigger on public.orders;
 create trigger guard_order_customer_user_id_trigger

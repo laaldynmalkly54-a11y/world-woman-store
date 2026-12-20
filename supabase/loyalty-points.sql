@@ -45,7 +45,7 @@ declare earned integer;
 begin
  if new.status = 'تم التسليم' and old.status is distinct from 'تم التسليم'
     and new.customer_user_id is not null then
-   earned := floor(greatest(new.total - coalesce(new.loyalty_discount,0),0)/1000)*10;
+   earned := floor(greatest(new.total,0)/1000)*10;
    if earned > 0 then
     insert into public.loyalty_transactions(user_id,order_id,points_delta,reason)
     values(new.customer_user_id,new.id,earned,'earned') on conflict do nothing;

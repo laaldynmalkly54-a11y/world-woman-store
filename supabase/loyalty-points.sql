@@ -22,6 +22,23 @@ drop policy if exists "Customers can read their own loyalty history" on public.l
 create policy "Customers can read their own loyalty history"
 on public.loyalty_transactions for select to authenticated using (user_id = auth.uid());
 
+
+-- Prevent a customer from assigning an order to another customer's account.
+create or replace function public.guard_order_customer_user_id()
+returns trigger language plpgsql security definer set search_path = public as $
+begin
+  if new.customer_user_id is distinct from auth.uid() then
+    raise exception 'customer_user_id must match the signed-in customer';
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists guard_order_customer_user_id_trigger on public.orders;
+create trigger guard_order_customer_user_id_trigger
+before insert or update of customer_user_id on public.orders
+for each row execute function public.guard_order_customer_user_id();
+
 create or replace function public.award_loyalty_points_on_delivery()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare earned integer;
@@ -47,6 +64,8 @@ language plpgsql security definer set search_path = public as $$
 declare v_user uuid := auth.uid(); v_order public.orders%rowtype; v_balance integer; v_discount numeric;
 begin
  if v_user is null then raise exception 'Sign in required'; end if;
+ -- Serialize redemptions for this customer to prevent concurrent overspending.
+ perform pg_advisory_xact_lock(hashtextextended(v_user::text, 0));
  if p_points is null or p_points < 100 or mod(p_points,100) <> 0 then raise exception 'Points must be multiples of 100'; end if;
  select * into v_order from public.orders where id=p_order_id and customer_user_id=v_user for update;
  if not found then raise exception 'Order not found'; end if;

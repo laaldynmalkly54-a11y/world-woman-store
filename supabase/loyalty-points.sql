@@ -25,7 +25,7 @@ on public.loyalty_transactions for select to authenticated using (user_id = auth
 
 -- Prevent a customer from assigning an order to another customer's account.
 create or replace function public.guard_order_customer_user_id()
-returns trigger language plpgsql security definer set search_path = public as $
+returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if new.customer_user_id is distinct from auth.uid() then
     raise exception 'customer_user_id must match the signed-in customer';
